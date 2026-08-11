@@ -1,0 +1,13 @@
+requests>=2.31
+PyYAML>=6.0
+python-dotenv>=1.0
+pyserial>=3.5
+pyperclip>=1.8
+
+# Teclado/ratón. pynput sobre pyautogui: pyautogui es ASCII-only en la práctica y
+# se cae con ventanas elevadas.
+pynput>=1.7
+
+# Solo para --fuente pc (probar sin el ESP).
+sounddevice>=0.4
+numpy>=1.24

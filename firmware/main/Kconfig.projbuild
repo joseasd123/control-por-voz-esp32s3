@@ -1,0 +1,160 @@
+menu "Control por voz"
+
+    menu "Pines"
+        config CPV_PIN_PDM_CLK
+            int "GPIO del clock del mic PDM"
+            default 42
+            help
+                XIAO ESP32-S3 Sense: el mic va en GPIO42 (clk) y GPIO41 (data).
+                Verifícalo contra el esquemático de tu revisión de placa antes de
+                pelearte con el driver: un pin mal puesto se ve igual que un mic
+                muerto.
+
+        config CPV_PIN_PDM_DATA
+            int "GPIO de datos del mic PDM"
+            default 41
+
+        config CPV_PIN_LED
+            int "GPIO del LED de estado"
+            default 21
+            help
+                LED de usuario del XIAO ESP32-S3.
+
+        config CPV_LED_ACTIVO_BAJO
+            bool "El LED enciende con nivel bajo"
+            default y
+            help
+                El LED del XIAO está entre 3V3 y el pin, así que enciende en bajo.
+
+        config CPV_PIN_BOTON
+            int "GPIO del botón de pulsar-para-hablar"
+            default 0
+            help
+                GPIO0 es el botón BOOT, sirve sin cablear nada. Si le pones un
+                botón propio, cámbialo por un pin libre (D1..D5).
+    endmenu
+
+    menu "Audio"
+        config CPV_PDM_OVERSAMPLE
+            bool "Capturar a 48 kHz y decimar a 16 kHz"
+            default y
+            help
+                Activado, el I2S captura a 48 kHz y el software filtra y decima
+                a 16 kHz. Suena a rodeo inútil, pero no lo es: el micrófono PDM
+                es un modulador sigma-delta que empuja su ruido de cuantización
+                hacia las frecuencias altas. A 48 kHz ese ruido queda muy por
+                encima de la banda de voz y el filtro FIR lo elimina antes de
+                bajar a 16 kHz. Pidiendo 16 kHz directo, el decimador del
+                hardware deja que parte de ese ruido se pliegue (aliasing) justo
+                encima de la voz — y ahí ya no hay filtro que lo saque.
+
+                Cuesta más CPU y más DMA. Si el piso de ruido ya está en
+                -60 dBFS o menos, desactívalo: no vas a notar la diferencia.
+
+        config CPV_HPF_HZ
+            int "Corte del filtro pasa-altos (Hz, 0 = desactivado)"
+            range 0 300
+            default 100
+            help
+                Los micrófonos PDM traen offset de continua y mucho retumbe por
+                debajo de 100 Hz que no aporta nada a la voz y sí se come rango
+                dinámico. 100 Hz es seguro incluso para voces graves.
+
+        config CPV_GANANCIA_DIGITAL
+            int "Ganancia digital (1 = sin ganancia)"
+            range 1 32
+            default 4
+            help
+                El mic PDM del Sense entrega bastante bajo. Súbela hasta que en
+                habla normal a 1 m el pico quede cerca de -6 dBFS. Si satura,
+                Whisper transcribe peor: más ganancia no es mejor.
+
+        config CPV_PREROLL_MS
+            int "Pre-roll guardado antes del disparo (ms)"
+            range 100 1000
+            default 500
+            help
+                Cuando el disparo llega, el habla ya empezó. Sin esto se pierde
+                la primera sílaba del comando. 500 ms es un buen punto de partida.
+    endmenu
+
+    menu "Detección de voz"
+        config CPV_HANGOVER_MS
+            int "Silencio para terminar una frase CORTA (ms)"
+            range 300 6000
+            default 1000
+            help
+                El hangover es progresivo: crece con la duración de la frase.
+                Este es el valor base, el que se usa en comandos cortos.
+
+                Si dijiste "abre firefox" en 1,5 s claramente terminaste, y
+                esperar más es puro retraso.
+
+                Con el botón en modo mantener esto casi no importa, porque
+                soltarlo termina la captura de inmediato.
+
+        config CPV_HANGOVER_MAX_MS
+            int "Silencio para terminar una frase LARGA (ms)"
+            range 300 8000
+            default 4000
+            help
+                Valor al que llega el hangover en frases largas. Si llevas 10 s
+                dictando, una pausa de 2 s es que estás pensando, no que
+                terminaste.
+
+        config CPV_HANGOVER_DESDE_MS
+            int "Duración desde la que el hangover empieza a crecer (ms)"
+            default 2000
+
+        config CPV_HANGOVER_HASTA_MS
+            int "Duración a partir de la que se usa el hangover máximo (ms)"
+            default 8000
+
+        config CPV_MIN_DURACION_MS
+            int "Duración mínima de una captura (ms)"
+            default 1000
+            help
+                Por debajo de esto no se corta pase lo que pase. En manos libres
+                es lo que evita que decir "oye grok" y pensar medio segundo
+                termine la captura antes de que digas el comando.
+
+                Estuvo en 2000 y se bajó a 1000 por los comandos de una palabra:
+                decir "baja" dura 0,6 s y el piso obligaba a grabar 2,5 s, así
+                que casi toda la captura era silencio. Whisper acierta bastante
+                menos con una palabra corta flotando en silencio — en una sesión
+                real "baja" salió bien 4 de 8 veces, y el aviso "mucho silencio
+                en la captura" salía en casi todas.
+
+                El precio: si arrancas con un "ya…" o un "a ver…" y te quedas
+                pensando un segundo, la captura puede cerrarse antes del comando.
+                Si empieza a pasarte, súbelo de nuevo — el silencio de más es
+                menos molesto que perder la frase.
+
+        config CPV_MAX_DURACION_MS
+            int "Duración máxima de una captura (ms)"
+            default 60000
+            help
+                Red de seguridad, NO la forma normal de terminar: lo normal es
+                que corte el silencio. Sin este tope, un ruido continuo dejaría
+                el enlace mandando audio para siempre.
+
+                No lo bajes a 10 s "porque los comandos son cortos": basta que
+                dictes un texto para que te corte a mitad de frase, y eso se ve
+                exactamente igual que un micrófono que dejó de funcionar.
+
+        config CPV_TIMEOUT_RESPUESTA_MS
+            int "Espera máxima por la respuesta del agente (ms)"
+            default 8000
+            help
+                Si el PC no contesta en este tiempo, el LED marca error en vez de
+                quedarse respirando como si estuviera colgado.
+
+        config CPV_BOTON_MANTENER
+            bool "Botón de mantener presionado (en vez de un toque)"
+            default y
+            help
+                Activado: se graba mientras el botón esté apretado. Desactivado:
+                un toque arranca y el VAD decide cuándo cortar.
+    endmenu
+
+endmenu

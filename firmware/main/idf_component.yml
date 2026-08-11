@@ -1,0 +1,8 @@
+dependencies:
+  idf: '>=5.3'
+  # Provee TinyUSB + la capa CDC-ACM. La misma que ya usabas en usb_uac, pero
+  # acá con descriptores propios porque el dispositivo es compuesto (CDC+HID).
+  espressif/esp_tinyusb: '^1.7.0'
+targets:
+  - esp32s3
+version: 0.1.0

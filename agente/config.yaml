@@ -1,0 +1,461 @@
+# Configuración del agente. Esto es lo que vas a editar seguido — no hace falta
+# reflashear el ESP para cambiar nada de acá.
+
+groq:
+  # Si alguno de estos modelos te da 404, la lista viva se ve con:
+  #   python -m agente --listar-modelos
+  #
+  # `turbo` es una versión destilada: más rápida y algo menos precisa. Con audio
+  # limpio la diferencia casi no se nota; con audio regular sí. Si te sobra
+  # medio segundo de latencia, quédate con large-v3 a secas.
+  modelo_stt: whisper-large-v3
+  modelo_llm: llama-3.3-70b-versatile
+  idioma: es
+
+  # Whisper trata esto como "lo que se dijo justo antes", no como instrucción.
+  #
+  # NO pongas acá frases de ejemplo de tus comandos. Suena tentador para sesgar
+  # la transcripción, pero cuando el audio es silencio Whisper devuelve el propio
+  # prompt: te aparecen comandos perfectamente formados que nunca dijiste, y son
+  # indistinguibles de los reales. Un contexto neutro sesga el dominio sin dar
+  # material para inventar órdenes.
+  contexto: Comandos de voz para controlar el computador.
+
+  # Nombres propios y de programas que uses. Agrégalos acá cuando veas que los
+  # transcribe mal.
+  vocabulario:
+    - Firefox
+    - Chrome
+    - Spotify
+    - WhatsApp
+    - Claude
+    - Discord
+    - VS Code
+    - aula virtual
+    - Oscar
+    - escritorio
+    - pestaña
+    - minimizar
+    - volumen
+
+# Frases que preceden al comando y hay que quitar antes de interpretarlo.
+# Whisper transcribe la wake word igual, porque el ESP manda también el pre-roll.
+# El matching es por parecido, no exacto, así que no hace falta listar todas las
+# variantes — pero listar las que ves seguido ayuda.
+#
+# DI "OYE GROK". En manos libres esta lista es lo único que separa un comando de
+# una conversación cualquiera, así que la palabra no se elige por gusto: se mide.
+#
+# Comparando el principio de la transcripción contra esta lista, sobre frases
+# reales dichas en esta pieza:
+#
+#   "oye grok"     aciertos 0.88-1.00 · frases sueltas hasta 0.74  -> separa bien
+#   "oye chispa"   aciertos 0.80-1.00 · frases sueltas hasta 0.62  -> servía
+#   "oye sense"    aciertos ~1.00     · "oye, ven un rato" da 0.75 -> NO separa
+#   "oye chao"     aciertos ~1.00     · "chao, nos vemos" da 1.00  -> pésima
+#   "oye esp"      aciertos 0.75-1.00 · "oye, me pasas el vaso" 0.77 -> NO separa
+#
+# Regla que sale de esos números: 2 sílabas o más, y que NO sea una palabra que
+# uses hablando. "chao" fallaba porque la dices todo el día; "esp" porque son
+# letras sueltas y Whisper las escribe distinto cada vez.
+#
+# Las variantes de abajo son cómo Whisper escribe "grok" de verdad. Agregar más
+# baja el listón: cada entrada nueva es otra forma de que dispare sin querer.
+wake_palabras:
+  - oye grok
+  - grok
+  - oye grock
+  - oye groc
+  - hola grok
+# "oye esp" NO está en la lista a propósito: con él adentro, "oye, me pasas el
+# vaso" da 0.77 y dispara. Con botón no hace falta ninguna wake word — el botón
+# es el disparador — y si igual la dices, los patrones del NLU buscan el verbo
+# en cualquier parte de la frase, así que el sobrante no molesta.
+
+# Palabras que se ejecutan SIN decir la wake word, para no tener que decir "oye
+# grok" antes de cada vuelta de rueda.
+#
+# Acá el match es EXACTO sobre la transcripción completa, no por parecido y no
+# por "contiene". Medido: los aciertos dan 1.00 (la normalización ya se come
+# "¡Baja!", las tildes y las mayúsculas — el punto final NO es el problema) y
+# las confusiones plausibles de Whisper —"supe", "sabe", "bajo", "caja"— se
+# quedan todas en 0.75. La regla de "contiene" en cambio dispara con "ya bajo" y
+# "baja la temperatura", que es exactamente lo que hay que evitar.
+#
+# Por qué hay una lista de deformaciones y no un umbral difuso: sobre una sesión
+# real, "baja" salió transcrito "Waha" 3 de 8 veces, y "Waha" contra "baja" da
+# 0.50 de parecido — por DEBAJO del piso de falsos positivos. Ningún umbral
+# atrapa "Waha" sin dejar entrar "sabe" y "bajo". Enumerar es la única salida.
+#
+# Tasa de acierto medida antes de esta lista: sube 5/9, baja 4/8.
+#
+# DOS REGLAS PARA AGREGAR:
+#   1. Solo acciones reversibles. Si se equivoca, la palabra contraria tiene que
+#      deshacerlo. Nada de cerrar, borrar ni enviar por acá.
+#   2. Solo NO-palabras. "sue", "suve", "waha" y "vaja" no significan nada en
+#      español, así que nadie las dice suelta y agregarlas no cuesta riesgo.
+#      Palabras reales NO, aunque suenen parecido: "sabe", "supe", "bajo",
+#      "caja", "vaya", "subes". Por eso tampoco están "arriba" ni "abajo", que
+#      sí funcionan pero con "oye grok" — "abajo" suelto es una respuesta normal
+#      a "¿dónde está?".
+palabras_libres:
+  # sube
+  - sube
+  - subir
+  - sue          # visto 3 veces
+  - suve         # visto
+  # baja
+  - baja
+  - bajar
+  - waha         # visto 3 veces
+  - vaja         # visto
+  - baha
+  - guaja
+
+audio:
+  # El micrófono PDM del XIAO entrega MUY bajo y el firmware usb_uac no aplica
+  # ninguna ganancia, así que el audio llega a Whisper a -40 dBFS o menos.
+  # "auto" normaliza el pico de cada captura al objetivo — es lo más robusto
+  # mientras el nivel de entrada no sea estable. Para fijarla, pon un número.
+  ganancia: auto
+  ganancia_max_db: 30      # tope, para no amplificar puro ruido de fondo
+  objetivo_pico_dbfs: -6   # -6 deja margen; a 0 satura con cualquier golpe
+
+  # Resta espectral del ruido estacionario (el siseo constante del PDM). Vale
+  # ~8 dB de SNR medidos. Si notas que la voz sale "robótica" y empeora la
+  # transcripción, baja la agresividad a 1.2 antes de apagarla del todo.
+  reducir_ruido: true
+  agresividad_ruido: 2.0
+
+  # No llamar a Groq cuando la captura claramente no trae un comando. Sirve para
+  # dos cosas: no gastar requests con el agente prendido y nadie hablando, y no
+  # arriesgar que una alucinación de Whisper sobre puro silencio dispare una
+  # acción de verdad ("Gracias.", "Sue." y compañía salen de ahí).
+  #
+  # El 20 no es inventado: es el mínimo que el propio diagnóstico declara para
+  # transcribir bien (audio_util.Diagnostico.avisos). Y medido sobre una sesión
+  # real con el ESP, el PEOR comando que funcionó tenía SNR 32 dB — o sea que
+  # quedan 12 dB de margen antes de empezar a perder comandos buenos.
+  #
+  # Súbelos con cuidado: perder un comando molesta mucho más que gastar un
+  # request. Si alguna vez ves en el log un [filtro] sobre algo que sí dijiste,
+  # baja snr_min_db antes que nada.
+  descartar_sin_llamar:
+    voz_min_s: 0.3
+    snr_min_db: 20
+
+  # Estos solo aplican a --fuente pc. Con --fuente esp los equivalentes viven en
+  # el firmware: idf.py menuconfig -> Control por voz -> Detección de voz.
+  captura:
+    # Silencio seguido para dar la frase por terminada, PROGRESIVO: arranca
+    # corto y crece según cuánto llevas hablando.
+    #
+    # La idea: si dijiste "abre firefox" en 1,5 s claramente terminaste, y
+    # esperar 4 s es puro retraso. Si llevas 10 s dictando un correo, una pausa
+    # de 2 s es que estás pensando, no que acabaste.
+    #
+    #   duración de la frase        hangover
+    #   <= 2 s                      1,0 s   (comandos: responde rápido)
+    #   2 s .. 8 s                  interpolado
+    #   >= 8 s                      4,0 s   (dictado: te deja pensar)
+    #
+    # El silencio de cola no ensucia la transcripción: se recorta antes de
+    # mandar el audio a Whisper (audio_util.recortar_silencio).
+    hangover_ms: 1000              # base, frases cortas
+    hangover_max_ms: 4000          # tope, frases largas
+    hangover_crece_desde_ms: 2000
+    hangover_crece_hasta_ms: 8000
+
+    # Duración mínima de una captura: por debajo de esto no se corta pase lo que
+    # pase. Sin margen, arrancar con un "ya..." o un "a ver..." y pensar medio
+    # segundo termina la captura antes de que digas el comando.
+    min_ms: 2000
+    # Tope absoluto. Es una red de seguridad contra un ruido continuo que deje
+    # la captura corriendo para siempre, NO la forma normal de terminar: lo
+    # normal es que corte el silencio. Si te avisa que cortó por acá, súbelo.
+    # 30 s no alcanzaba: un dictado de 22 s más los 4 s de hangover ya se pasa,
+    # y el tope cortaba antes de que el silencio pudiera cumplirse.
+    max_ms: 60000
+    preroll_ms: 500
+
+enlace:
+  # El agente busca el puerto por este string. Sale de usb_descriptors.c.
+  producto_usb: Control por voz ESP32S3
+  puerto: null   # forzar un COM concreto, ej. COM7. null = autodetectar
+  baudios: 115200
+
+comportamiento:
+  navegador_por_defecto: firefox
+
+  # Quién manda las teclas de los atajos y del volumen.
+  #   pc  -> pynput. Siempre funciona, pero las ventanas elevadas (UAC,
+  #          instaladores) y muchos juegos ignoran las teclas sintéticas.
+  #   esp -> el ESP como teclado USB real. Para Windows es hardware, así que
+  #          pasa en todos lados. Solo aplica con --fuente esp.
+  # El texto NO usa esto: va siempre por portapapeles, porque HID manda posición
+  # de tecla y con layout es-LA la ñ y los símbolos saldrían cambiados.
+  teclado: esp
+
+  claude:
+    # code -> pega en la ventana de la app de escritorio (Claude Code), donde
+    #         está el contexto del trabajo.
+    # web  -> abre claude.ai/new, conversación nueva y vacía.
+    destino: code
+    ventana: Claude
+    # Traer la ventana al frente no le da el foco al cuadro de texto: para una
+    # app web el campo solo toma el cursor si le llega un clic. Este número es a
+    # qué altura hacerlo, contando píxeles desde el borde INFERIOR de la ventana
+    # (así no importa el tamaño). Si el clic cae fuera del cuadro, súbelo.
+    clic_desde_abajo: 70
+  # Acciones que salen hacia afuera (mandar mensajes) SIEMPRE piden confirmación.
+  # Un reconocimiento malo mandándole cualquier cosa a un contacto es peor que
+  # tener que confirmar.
+  confirmar_envios: true
+  segundos_confirmacion: 20
+  # Vueltas de rueda por cada "sube"/"baja". Una sola vuelta no se nota y a 3 s
+  # por comando no sirve de nada; una pantalla entera te hace perder el renglón.
+  # Probado en 5 y se pasaba: 3 es lo que quedó.
+  scroll_cantidad: 3
+
+  umbral_fuzzy: 0.72          # 0..1, cuánto se parece la frase para dar match
+  usar_llm_si_no_hay_match: true
+
+  # Las acciones que manejan una web a ciegas (WhatsApp, Claude) dependen de que
+  # la página haya cargado. Si tu PC o tu internet son lentos, sube estos valores
+  # antes que cualquier otra cosa: casi todas las fallas raras son por acá.
+  esperas:
+    navegador_s: 3.0   # desde que se abre la URL hasta que se puede tipear
+    ui_s: 1.2          # entre pasos dentro de la página ya cargada
+
+apps:
+  # `comando` se ejecuta tal cual, SIN pasar por el shell. Casi ningún programa
+  # de escritorio está en el PATH de Windows, así que va la ruta completa.
+  # Las rutas de abajo están verificadas en este PC.
+  firefox:
+    comando: ["C:/Program Files/Mozilla Firefox/firefox.exe"]
+    alias: [fire fox, mozilla, el navegador]
+  chrome:
+    comando: ["C:/Program Files/Google/Chrome/Application/chrome.exe"]
+    alias: [google chrome]
+  edge:
+    comando: ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"]
+    alias: [microsoft edge]
+  vscode:
+    comando: ["C:/Users/Jose/AppData/Local/Programs/Microsoft VS Code/Code.exe"]
+    alias: [vs code, visual studio code, el editor, vs cod]
+
+  # Estos sí vienen en el PATH del sistema.
+  explorador:
+    comando: ["explorer.exe"]
+    alias: [explorador de archivos, mis archivos, carpetas]
+  calculadora:
+    comando: ["calc.exe"]
+    alias: [la calculadora]
+  bloc:
+    comando: ["notepad.exe"]
+    alias: [bloc de notas, notepad]
+
+  # No están instalados en este PC. Descoméntalos con su ruta real cuando los
+  # instales — mientras tanto el agente dirá "no conozco la app".
+  # spotify:
+  #   comando: ["C:/Users/Jose/AppData/Roaming/Spotify/Spotify.exe"]
+  #   alias: [la musica, música]
+  # terminal:
+  #   comando: ["wt.exe"]
+  #   alias: [la terminal, consola, cmd]
+
+sitios:
+  aula virtual:
+    url: https://aulavirtual.pucv.cl/acceso/index.php
+    alias: [el aula, aula, la plataforma, aula pucv, pucv]
+  whatsapp:
+    url: https://web.whatsapp.com
+    alias: [wsp, wsp web, whatsapp web, wasap, guasap]
+  claude:
+    url: https://claude.ai/new
+    alias: [cloud, clod]
+  youtube:
+    url: https://www.youtube.com
+    alias: [yutub, you tube]
+  gmail:
+    url: https://mail.google.com
+    alias: [el correo, mi correo]
+
+contactos:
+  # nombre normalizado -> como aparece escrito en WhatsApp
+  oscar: Oscar
+  mama: Mamá
+  papa: Papá
+
+# --- Intents ---------------------------------------------------------------
+# Se evalúan EN ORDEN: el primero que matchea gana. Por eso los más específicos
+# van arriba. `patrones` son regex sobre el texto ya normalizado (minúsculas,
+# sin tildes, sin signos). Los grupos con nombre se pasan como parámetros.
+#
+# El LLM solo entra si ningún intent matchea. El 90% de tus comandos son fijos y
+# no necesitan IA: sale más rápido, más barato y no puede alucinar.
+
+intents:
+  # Claude va ANTES que whatsapp: "dile a claude que..." también matchea el
+  # patrón de "dile a <contacto> que...", y el primero que matchea gana.
+  # "claude web" va primero: si no, el patrón genérico de claude se lo traga y
+  # nunca se podría forzar el navegador.
+  - nombre: preguntar_claude_web
+    accion: claude_web
+    patrones:
+      - '(?:dile|preguntale|pregunta) a claude web (?:que )?(?P<texto>.+)'
+      - 'en claude web[,: ]+(?P<texto>.+)'
+
+  - nombre: preguntar_claude
+    accion: preguntar_claude
+    patrones:
+      - 'dile a claude que (?:busque|investigue|me diga|averigue|explique) (?:esto:? ?)?(?P<texto>.+)'
+      - '(?:preguntale|pregunta|preguntarle) a claude (?:que )?(?P<texto>.+)'
+      - 'dile a claude (?:que )?(?P<texto>.+)'
+      - 'claude[,: ]+(?P<texto>.+)'
+
+  - nombre: whatsapp_mensaje
+    accion: whatsapp_mensaje
+    patrones:
+      # El lookahead es cinturón y tirantes: aunque alguien reordene los intents,
+      # "claude" nunca se va a tratar como un contacto de WhatsApp.
+      - 'escribe?le a (?!claude)(?P<contacto>\w+) (?:que |diciendo(?: que)? )?(?P<mensaje>.+)'
+      - 'mandale? (?:un )?mensaje a (?!claude)(?P<contacto>\w+) (?:que |diciendo(?: que)? )?(?P<mensaje>.+)'
+      - 'dile a (?!claude)(?P<contacto>\w+) (?:que |por whats?app que )(?P<mensaje>.+)'
+
+  - nombre: abrir_sitio
+    accion: abrir_sitio
+    patrones:
+      # Primero el patrón con navegador explícito ("abre firefox y entra a X"):
+      # el genérico de abajo se traga la frase entera si va antes.
+      - '(?:abre|abreme|inicia) (?P<navegador>firefox|chrome|edge) (?:y )?(?:entra|anda|vete|metete|llevame)(?: a| al| a la| a los)? (?P<sitio>.+)'
+      - '(?:abre|abreme|entra a|anda a|llevame a|metete a)(?: el| la| al| a los)? (?P<sitio>.+?)(?: en (?P<navegador>firefox|chrome|edge))?$'
+
+  - nombre: abrir_app
+    accion: abrir_app
+    patrones:
+      - '(?:abre|abreme|inicia|ejecuta|lanza|arranca)(?: el| la)? (?:programa |aplicacion |app )?(?P<app>.+)'
+
+  # YouTube antes que el buscador genérico: "busca en youtube X" también matchea
+  # el patrón de abajo, y gana el primero.
+  - nombre: buscar_youtube
+    accion: buscar_youtube
+    patrones:
+      - '(?:busca|buscame|ponme|pon|reproduce)(?:me)? en (?:el )?youtube (?P<consulta>.+)'
+      - '(?:busca|buscame) (?P<consulta>.+) en (?:el )?youtube'
+
+  - nombre: buscar_web
+    accion: buscar_web
+    patrones:
+      - '(?:busca|buscame|googlea|busca en google) (?P<consulta>.+)'
+
+  - nombre: escribir
+    accion: escribir_texto
+    patrones:
+      - '(?:escribe|escribi|dicta|pon|tipea) (?P<texto>.+)'
+
+  # Scroll. Estos van con `patrones` anclados (^...$) y NO con `frases`, y eso es
+  # deliberado: los patrones se evalúan antes que el parecido, así que "sube" a
+  # secas cae acá. Con `frases` competiría contra "subile" del volumen, que le da
+  # 0.80 — por encima del umbral_fuzzy de 0.72 — y "sube" terminaba subiendo el
+  # volumen en vez de la página.
+  #
+  # El ancla también es lo que deja pasar "sube el volumen" al intent de abajo:
+  # no calza con ^sube$, sigue de largo y lo agarra el parecido.
+  #
+  # Las deformaciones (sue, waha, vaja...) tienen que estar EN LOS DOS LADOS:
+  # `palabras_libres` decide si la captura se escucha sin wake word, y estos
+  # patrones deciden qué hace. Si una está en una lista y no en la otra, el
+  # comando pasa el filtro y después muere como "desconocido" — o al revés,
+  # funciona con "oye grok" pero no suelto. Hay un test que verifica que
+  # cuadren: tests/test_palabras_libres.py
+  - nombre: scroll_arriba
+    accion: scroll
+    params: {direccion: arriba}
+    patrones: ['^(?:sube|subir|subete|arriba|sue|suve)$']
+
+  - nombre: scroll_abajo
+    accion: scroll
+    params: {direccion: abajo}
+    patrones: ['^(?:baja|bajar|bajate|abajo|waha|vaja|baha|guaja)$']
+
+  - nombre: volumen_subir
+    accion: multimedia
+    params: {tecla: subir_volumen, repetir: 5}
+    frases: [sube el volumen, mas volumen, sube volumen, subile]
+
+  - nombre: volumen_bajar
+    accion: multimedia
+    params: {tecla: bajar_volumen, repetir: 5}
+    frases: [baja el volumen, menos volumen, baja volumen, bajale]
+
+  - nombre: silencio
+    accion: multimedia
+    params: {tecla: silenciar}
+    frases: [silencio, mutea, silencia, quita el sonido]
+
+  - nombre: play_pausa
+    accion: multimedia
+    params: {tecla: play_pausa}
+    frases: [pausa, reproduce, play, pausa la musica, sigue la musica]
+
+  - nombre: siguiente
+    accion: multimedia
+    params: {tecla: siguiente}
+    frases: [siguiente cancion, pasa la cancion, siguiente tema, otra cancion]
+
+  - nombre: cambiar_ventana
+    accion: teclas
+    params: {combo: "alt+tab"}
+    frases: [cambia de ventana, siguiente ventana, alt tab]
+
+  - nombre: cerrar_ventana
+    accion: teclas
+    params: {combo: "alt+f4"}
+    frases: [cierra la ventana, cierra esto, cierra el programa]
+
+  - nombre: mostrar_escritorio
+    accion: teclas
+    params: {combo: "win+d"}
+    frases: [muestra el escritorio, minimiza todo, vamos al escritorio]
+
+  - nombre: nueva_pestana
+    accion: teclas
+    params: {combo: "ctrl+t"}
+    frases: [nueva pestana, abre una pestana, otra pestana]
+
+  - nombre: cerrar_pestana
+    accion: teclas
+    params: {combo: "ctrl+w"}
+    frases: [cierra la pestana, cierra esta pestana]
+
+  - nombre: captura
+    accion: teclas
+    params: {combo: "win+shift+s"}
+    frases: [toma una captura, captura de pantalla, screenshot, recorta la pantalla]
+
+  - nombre: bloquear
+    accion: teclas
+    params: {combo: "win+l"}
+    frases: [bloquea el pc, bloquea la pantalla, me voy]
+
+  - nombre: cancelar
+    accion: nada
+    frases: [cancela, olvidalo, nada, deja, no importa]
+
+# Acciones que el LLM tiene permitido devolver. Es una lista blanca: si inventa
+# cualquier otra cosa, se rechaza sin ejecutar nada.
+acciones_permitidas:
+  - abrir_app
+  - abrir_sitio
+  - buscar_web
+  - buscar_youtube
+  - preguntar_claude
+  - claude_web
+  - claude_code
+  - whatsapp_mensaje
+  - escribir_texto
+  - teclas
+  - multimedia
+  - scroll
+  - nada

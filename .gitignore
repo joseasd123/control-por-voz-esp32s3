@@ -1,0 +1,20 @@
+# Secretos
+.env
+
+# ESP-IDF
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/managed_components/
+firmware/dependencies.lock
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Dataset: son cientos de MB de audio, no van al repo
+grabaciones/crudo/
+grabaciones/procesado/
+*.wav
