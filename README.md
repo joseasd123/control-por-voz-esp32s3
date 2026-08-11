@@ -1,11 +1,13 @@
 # control_por_voz
 
-Control del PC por voz con **XIAO ESP32-S3 Sense**.
+Agente de IA por voz que ejecuta comandos en el PC, con **XIAO ESP32-S3 Sense**
+como micrófono y teclado.
 
-El ESP captura y recorta la voz, la manda por **un solo cable USB** al PC, el PC
-la transcribe en Groq y ejecuta la acción. El mismo cable USB expone además un
-**teclado HID nativo**, así que los atajos (multimedia, Alt+Tab, Win) salen como
-teclas reales aunque el agente Python no esté corriendo.
+Le hablas en lenguaje natural, y el sistema decide qué hacer y lo hace. El ESP
+captura y recorta la voz, la manda por **un solo cable USB** al PC, el PC la
+transcribe en Groq, interpreta la intención y ejecuta la acción. El mismo cable USB
+expone además un **teclado HID nativo**, así que los atajos (multimedia, Alt+Tab,
+Win) salen como teclas reales aunque el agente Python no esté corriendo.
 
 ```
 XIAO S3 Sense                                        PC (Windows)
@@ -112,6 +114,22 @@ idf.py -p COM8 flash
 > ```bash
 > python -m agente --listar-puertos
 > ```
+
+## Por qué va por cable
+
+El enlace es USB y eso es deliberado: **un solo cable alimenta el board, transporta
+el audio y expone el teclado HID**. No hay batería que cargar, no hay emparejamiento
+y no hay latencia de red — se enchufa y funciona.
+
+La versión inalámbrica está pendiente, y no por el chip: el ESP32-S3 tiene WiFi y BLE
+de sobra para esto. Lo que falta es resolver la alimentación, porque hoy no tengo una
+fuente ni batería adecuada para el board. Mientras el PC esté al alcance, el cable es
+más cómodo que estar pendiente de la carga.
+
+Cuando llegue el momento, el cambio es acotado: el protocolo vive en `link_proto.h`
+como framing binario independiente del transporte (magic, tipo, largo, XOR), y toda
+la parte USB está aislada en `usb_link.c`. Cambiar el transporte no toca la captura,
+el VAD ni el agente.
 
 ## Estado
 
